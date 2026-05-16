@@ -1,0 +1,1471 @@
+<!DOCTYPE html>
+<html class="light" lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta content="width=device-width, initial-scale=1.0" name="viewport" />
+  <title>ETHEREAL LAB - 智能人脸分析</title>
+  <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;700;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@300..700,0..1&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    .headline-font { font-family: "Manrope", sans-serif; }
+    .hero-title {
+      background: linear-gradient(90deg, #0f766e 0%, #0891b2 45%, #155e75 100%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+      text-shadow: 0 8px 28px rgba(8, 145, 178, 0.15);
+      letter-spacing: 0.5px;
+    }
+    .material-symbols-outlined { font-variation-settings: "FILL" 0, "wght" 500, "GRAD" 0, "opsz" 24; }
+    .glass-panel { background: rgba(255,255,255,0.7); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); }
+    .focus-card { border: 1px solid rgba(6, 182, 212, 0.16); box-shadow: 0 12px 30px rgba(15, 118, 110, 0.08); }
+    .secondary-card { border: 1px solid rgba(148, 163, 184, 0.2); box-shadow: 0 6px 14px rgba(15, 23, 42, 0.04); }
+    .capture-frame {
+      border: 1px solid rgba(34, 211, 238, 0.35);
+      box-shadow: 0 16px 36px rgba(8, 47, 73, 0.35), 0 0 0 1px rgba(6, 182, 212, 0.12) inset;
+      background: radial-gradient(circle at 50% 8%, rgba(34, 211, 238, 0.18), rgba(2, 6, 23, 0.92) 58%);
+    }
+    @keyframes emotionPulse {
+      0% { box-shadow: 0 14px 34px rgba(8,145,178,0.14); transform: translateY(0); }
+      40% { box-shadow: 0 20px 44px rgba(6,182,212,0.30); transform: translateY(-2px); }
+      100% { box-shadow: 0 14px 34px rgba(8,145,178,0.14); transform: translateY(0); }
+    }
+    .emotion-flash { animation: emotionPulse 950ms ease; }
+    @keyframes dotPulse { 0%, 20% { content: ""; } 40% { content: "."; } 60% { content: ".."; } 80%, 100% { content: "..."; } }
+    .analyzing-badge { display: none; }
+    body.is-analyzing .analyzing-badge { display: inline-flex; }
+    .analyzing-dots::after { content: ""; animation: dots 1s steps(4, end) infinite; }
+    @keyframes dots { 0%, 20% { content: ""; } 40% { content: "."; } 60% { content: ".."; } 80%, 100% { content: "..."; } }
+    body.is-analyzing #emotionText {
+      background: linear-gradient(90deg, rgba(255,255,255,0.92), rgba(236,254,255,0.92), rgba(255,255,255,0.92));
+      background-size: 200% 100%;
+      animation: shimmer 1.2s ease-in-out infinite;
+    }
+    @keyframes shimmer { 0% { background-position: 0% 50%; } 100% { background-position: 100% 50%; } }
+    @keyframes scan {
+      0% { top: -6%; opacity: 0; }
+      8% { opacity: .85; }
+      92% { opacity: .85; }
+      100% { top: 106%; opacity: 0; }
+    }
+    /* 扫描横线：仅分析中显示 */
+    .scan-line { display: none; will-change: top, opacity; }
+    body.is-analyzing .scan-line { display: block; }
+    .bbox-layer { position: absolute; inset: 0; pointer-events: none; z-index: 30; }
+    .bbox {
+      position: absolute;
+      border: 2px solid rgba(103, 232, 249, 0.95);
+      border-radius: 18px;
+      box-shadow: 0 0 0 1px rgba(12, 74, 110, 0.25), 0 10px 30px rgba(8, 145, 178, 0.15);
+      background: rgba(103, 232, 249, 0.06);
+    }
+    .bbox > .tag {
+      position: absolute;
+      left: 10px;
+      top: -12px;
+      padding: 2px 8px;
+      font-size: 12px;
+      font-weight: 700;
+      border-radius: 9999px;
+      color: rgb(15, 118, 110);
+      background: rgba(255, 255, 255, 0.9);
+      border: 1px solid rgba(14, 116, 144, 0.15);
+      box-shadow: 0 6px 16px rgba(0,0,0,0.08);
+      max-width: 80%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+  </style>
+</head>
+<body class="bg-[#f5f6f7] text-slate-700 overflow-x-hidden font-['Inter']">
+  <nav class="fixed top-0 left-0 right-0 z-50 h-20 px-8 bg-white/80 backdrop-blur-md border-b border-slate-200 flex items-center justify-between">
+    <div class="flex items-center gap-8">
+      <div class="headline-font font-extrabold text-xl text-teal-900">ETHEREAL LAB</div>
+      <div class="hidden md:flex gap-5 text-sm font-semibold">
+        <a id="topFaceLibrary" class="text-slate-400 cursor-pointer" href="javascript:void(0)">人脸库</a>
+        <a id="topAnalyze" class="text-teal-700 border-b-2 border-teal-600 pb-1 cursor-pointer" href="javascript:void(0)">分析</a>
+      </div>
+    </div>
+    <div class="flex items-center gap-3">
+      <button class="p-2"><span class="material-symbols-outlined text-slate-500">notifications</span></button>
+      <button id="settingsBtn" class="p-2"><span class="material-symbols-outlined text-slate-500">settings</span></button>
+      <img id="userAvatar" src="" class="w-10 h-10 rounded-full object-cover bg-slate-900" alt="avatar" />
+    </div>
+  </nav>
+
+  <aside id="leftAside" class="fixed left-0 top-0 h-screen w-64 pt-24 px-5 bg-[#f5f6f7]">
+    <div class="px-3 mb-7">
+      <div class="text-teal-700 font-bold headline-font text-lg">精准视野</div>
+      <div class="text-xs text-slate-500">V3.5 INTERNVL*引擎</div>
+    </div>
+    <div class="space-y-1">
+      <button type="button" id="navAnalyze" class="w-full flex items-center gap-2 px-3 py-3 rounded-xl bg-white text-teal-700 font-semibold text-sm shadow-sm">
+        <span class="material-symbols-outlined">face</span> 人脸扫描
+      </button>
+      <button type="button" id="navHistory" class="w-full flex items-center gap-2 px-3 py-3 rounded-xl text-slate-600 text-sm"><span class="material-symbols-outlined">history</span> 历史记录</button>
+    </div>
+  </aside>
+
+  <main id="mainContent" class="ml-64 pt-24 px-8 pb-10">
+    <div class="max-w-[1450px] mx-auto">
+      <div id="viewAnalyze" class="grid grid-cols-12 gap-6">
+      <div class="col-span-12 flex flex-wrap justify-between items-end gap-3">
+        <div class="flex items-center gap-3 flex-wrap">
+          <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-cyan-50 border border-cyan-200 text-cyan-800 text-[11px] font-semibold">
+            <span class="material-symbols-outlined text-sm">auto_awesome</span> 实时 AI 工作台
+          </div>
+          <h1 class="headline-font hero-title text-3xl font-extrabold">智能人脸解析</h1>
+        </div>
+        <div>
+          <button type="button" id="backToHistoryBtn" class="hidden px-3 py-1.5 rounded-lg bg-white border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50">
+            返回
+          </button>
+        </div>
+      </div>
+
+      <!-- 左侧加宽，右侧预览更紧凑 -->
+      <section class="col-span-6 -mt-3 flex flex-col gap-5">
+        <article class="bg-white rounded-2xl p-6 focus-card">
+          <h3 class="headline-font text-teal-700 font-bold text-xl flex items-center gap-2">
+            <span class="material-symbols-outlined">person_search</span> 人物识别结果
+          </h3>
+          <p class="text-xs text-slate-500 mt-1">每条结果右侧可录入该人脸框到人脸库。</p>
+          <div id="facesList" class="mt-4 space-y-2"></div>
+          <div class="text-sm mt-4 text-slate-500">识别置信度：<span class="font-semibold text-slate-700">实时计算</span></div>
+        </article>
+
+        <article id="emotionCard" class="bg-gradient-to-b from-white to-cyan-50/40 rounded-2xl p-6 border border-cyan-200 shadow-[0_14px_34px_rgba(8,145,178,0.14)]">
+          <h3 class="headline-font text-cyan-800 font-extrabold text-xl flex items-center gap-2">
+            <span class="material-symbols-outlined">psychology</span> 情绪分析结果
+            <span class="analyzing-badge ml-1 items-center px-2 py-0.5 rounded-full text-[10px] font-bold tracking-wide bg-cyan-100 text-cyan-700 border border-cyan-200">
+              <span class="material-symbols-outlined text-[14px] mr-1">autorenew</span>
+              <span class="analyzing-dots">分析中</span>
+            </span>
+          </h3>
+          <div id="emotionText" class="mt-4 text-sm leading-7 text-slate-700 min-h-[150px] max-h-[150px] overflow-y-auto pr-1 whitespace-pre-wrap rounded-xl bg-white/90 border border-cyan-100 p-3">等待分析结果...</div>
+          <div class="mt-4 rounded-xl bg-cyan-50 border border-cyan-100 p-3 text-xs text-cyan-800">
+            <span class="font-bold">分析洞察：</span>将自动按人脸框裁剪后送入 InternVL，结果对多人脸逐条返回。
+          </div>
+        </article>
+
+      </section>
+
+      <section class="col-span-6 -mt-10">
+        <div class="w-full flex justify-end items-start">
+          <div class="w-full max-w-[500px]">
+            <div class="relative capture-frame rounded-2xl overflow-hidden aspect-[4/3] max-h-[330px]">
+          <img id="placeholderArt" src="/static/assets/preview_placeholder.png" class="absolute inset-0 w-full h-full object-contain bg-black" alt="配图" />
+          <video id="video" autoplay playsinline muted class="absolute inset-0 w-full h-full object-contain bg-black hidden"></video>
+          <img id="preview" class="absolute inset-0 w-full h-full object-contain hidden bg-black" alt="预览图" />
+          <canvas id="canvas" class="hidden"></canvas>
+          <div id="bboxLayer" class="bbox-layer"></div>
+
+          <div class="absolute inset-0 pointer-events-none">
+            <div class="absolute inset-0 bg-cyan-900/5"></div>
+            <div class="scan-line absolute left-0 right-0 h-1 bg-gradient-to-r from-transparent via-cyan-300 to-transparent animate-[scan_3.5s_ease-in-out_infinite]"></div>
+          </div>
+
+          <div class="absolute top-3 left-3">
+            <div class="px-2.5 py-1 rounded-md bg-slate-900/65 text-cyan-200 border border-cyan-300/30 text-xs tracking-wide">
+              取景预览
+            </div>
+          </div>
+
+          <div class="absolute bottom-3 left-1/2 -translate-x-1/2 transform flex flex-row items-center gap-2 z-40">
+            <button type="button" id="stopCameraBtn" class="px-3 py-1.5 rounded-full bg-slate-900/80 text-white text-[11px] font-semibold border border-slate-500/70 hidden">
+              关闭摄像头
+            </button>
+            <button type="button" id="shotBtn" class="px-3 py-1.5 rounded-full bg-white/95 text-slate-800 text-[11px] font-semibold border border-slate-200 shadow-sm hidden">
+              抓拍
+            </button>
+            <button type="button" id="retakeBtn" class="px-3 py-1.5 rounded-full bg-white/95 text-slate-800 text-[11px] font-semibold border border-slate-200 shadow-sm hidden">
+              重拍
+            </button>
+          </div>
+
+          <!-- 已移除：预览区底部指标（对称性/关键点/深度感应） -->
+            </div>
+            <div class="mt-3 relative z-10 w-[92%] mr-auto -ml-2 rounded-2xl bg-white border border-cyan-100 shadow-sm p-3">
+              <div class="text-[11px] text-slate-500 font-semibold mb-2">输入方式</div>
+              <div class="grid grid-cols-2 gap-2">
+                <input id="fileInput" type="file" accept="image/*" class="hidden" />
+                <button type="button" id="uploadBtn" class="w-full px-4 py-2 rounded-xl bg-white border border-slate-200 font-semibold flex items-center justify-center gap-2 text-sm">
+                  <span class="material-symbols-outlined">upload</span> 上传图片
+                </button>
+                <button type="button" id="cameraBtn" class="w-full px-4 py-2 rounded-xl bg-gradient-to-br from-teal-700 to-cyan-500 text-white font-semibold flex items-center justify-center gap-2 shadow text-sm">
+                  <span class="material-symbols-outlined">videocam</span> 启动摄像头
+                </button>
+              </div>
+              <button type="button" id="analyzeBtn" class="mt-3 w-full px-4 py-3 rounded-xl bg-gradient-to-r from-teal-700 to-cyan-500 text-white font-extrabold text-base tracking-wide shadow-[0_10px_24px_rgba(13,148,136,0.35)]">
+                开始分析
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-3 gap-4 mt-4">
+          <div class="rounded-xl p-4 border border-teal-200/60 bg-gradient-to-b from-white to-teal-50 shadow-[0_12px_26px_rgba(13,148,136,0.10)]">
+            <div class="text-xs font-semibold text-teal-800/80">对称性</div>
+            <div id="symmetry" class="text-3xl font-extrabold text-teal-800 headline-font">--</div>
+          </div>
+          <div class="rounded-xl p-4 border border-cyan-200/70 bg-gradient-to-b from-white to-cyan-50 shadow-[0_12px_26px_rgba(8,145,178,0.10)]">
+            <div class="text-xs font-semibold text-cyan-900/80">人脸数量</div>
+            <div id="faceCount" class="text-3xl font-extrabold text-cyan-800 headline-font">--</div>
+          </div>
+          <div class="rounded-xl p-4 border border-teal-200/60 bg-gradient-to-b from-white to-teal-50 shadow-[0_12px_26px_rgba(13,148,136,0.10)]">
+            <div class="text-xs font-semibold text-teal-800/80">分析耗时</div>
+            <div id="costMs" class="text-3xl font-extrabold text-teal-800 headline-font">--</div>
+          </div>
+        </div>
+      </section>
+      </div>
+
+      <div id="viewHistory" class="hidden">
+        <div class="flex items-end justify-between mb-4">
+          <div>
+            <h1 class="headline-font text-3xl font-extrabold text-slate-900">历史记录</h1>
+            <p class="text-slate-500 mt-1">查看每次分析保存的图片与结果</p>
+          </div>
+          <button type="button" id="refreshHistory" class="px-4 py-2 rounded-xl bg-white border border-slate-200 font-semibold text-sm">刷新</button>
+        </div>
+        <div id="historyList" class="space-y-3"></div>
+      </div>
+
+      <div id="viewFaceLibrary" class="hidden">
+        <div class="flex items-end justify-between mb-4">
+          <div>
+            <h1 class="headline-font text-3xl font-extrabold text-slate-900">人脸库</h1>
+            <p class="text-slate-500 mt-1">查看录入的人脸，用于人物识别底库</p>
+          </div>
+          <div class="flex items-center gap-2">
+            <input id="faceLibSearch" class="w-56 px-3 py-2 rounded-xl bg-white border border-slate-200 text-sm" placeholder="按姓名搜索" />
+            <label class="flex items-center gap-2 px-3 py-2 rounded-xl bg-white border border-slate-200 text-sm">
+              <input id="faceLibShowAll" type="checkbox" class="rounded" />
+              显示全部版本
+            </label>
+            <button type="button" id="refreshFaceLibrary" class="px-4 py-2 rounded-xl bg-white border border-slate-200 font-semibold text-sm">刷新</button>
+          </div>
+        </div>
+        <div id="faceLibGrid" class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4"></div>
+      </div>
+    </div>
+  </main>
+
+  <div id="confirmModal" class="fixed inset-0 z-[100] hidden">
+    <div id="confirmMask" class="absolute inset-0 bg-slate-900/45"></div>
+    <div class="absolute inset-0 flex items-center justify-center p-4">
+      <div class="w-full max-w-sm rounded-2xl bg-white border border-slate-200 shadow-xl p-5">
+        <div class="text-base font-semibold text-slate-800">请确认操作</div>
+        <p id="confirmMessage" class="mt-2 text-sm text-slate-600">确认继续吗？</p>
+        <div class="mt-5 flex justify-end gap-2">
+          <button type="button" id="confirmCancelBtn" class="px-4 py-2 rounded-lg bg-white border border-slate-200 text-sm font-semibold">取消</button>
+          <button type="button" id="confirmOkBtn" class="px-4 py-2 rounded-lg bg-red-600 text-white text-sm font-semibold">确定</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="nameModal" class="fixed inset-0 z-[101] hidden">
+    <div id="nameMask" class="absolute inset-0 bg-slate-900/45"></div>
+    <div class="absolute inset-0 flex items-center justify-center p-4">
+      <div class="w-full max-w-sm rounded-2xl bg-white border border-slate-200 shadow-xl p-5">
+        <div class="text-base font-semibold text-slate-800">录入人脸库</div>
+        <p id="nameMessage" class="mt-2 text-sm text-slate-600">请输入姓名</p>
+        <input id="nameInput" class="mt-3 w-full border border-slate-200 rounded-lg px-3 py-2 text-sm" placeholder="输入姓名，如：张三" />
+        <div class="mt-5 flex justify-end gap-2">
+          <button type="button" id="nameCancelBtn" class="px-4 py-2 rounded-lg bg-white border border-slate-200 text-sm font-semibold">取消</button>
+          <button type="button" id="nameOkBtn" class="px-4 py-2 rounded-lg bg-emerald-600 text-white text-sm font-semibold">确定</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="fixed right-5 top-24 z-[110] hidden px-4 py-2 rounded-xl text-sm font-semibold shadow-lg"></div>
+  <div id="settingsModal" class="fixed inset-0 z-[120] hidden">
+    <div id="settingsMask" class="absolute inset-0 bg-slate-900/45"></div>
+    <div class="absolute inset-0 flex items-center justify-center p-4">
+      <div class="w-full max-w-md rounded-2xl bg-white border border-slate-200 shadow-xl p-5">
+        <div class="text-base font-semibold text-slate-800">设置</div>
+        <div class="mt-3 space-y-3">
+          <label id="settingsUsernameLabel" class="text-sm font-semibold text-slate-700">用户名</label>
+          <input id="settingsUsername" class="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm" placeholder="新用户名（至少3位）" />
+          <label id="settingsAvatarLabel" class="text-sm font-semibold text-slate-700">头像</label>
+          <input id="settingsAvatarFile" type="file" accept="image/*" class="w-full text-sm" />
+          <label id="settingsLangLabel" class="text-sm font-semibold text-slate-700">语言</label>
+          <select id="settingsLang" class="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm">
+            <option value="zh-CN">中文</option>
+            <option value="en-US">English</option>
+          </select>
+        </div>
+        <div class="mt-5 flex justify-end gap-2">
+          <button type="button" id="settingsCancelBtn" class="px-4 py-2 rounded-lg bg-white border border-slate-200 text-sm font-semibold">取消</button>
+          <button type="button" id="settingsSaveBtn" class="px-4 py-2 rounded-lg bg-teal-600 text-white text-sm font-semibold">保存</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="/static/auth.js"></script>
+  <script>
+    const API_BASE = "http://127.0.0.1:8000";
+    const LAST_ANALYZE_HISTORY_KEY = "last_analyze_history_id";
+    const state = { stream: null, blob: null, lastFaces: [], selectedIdx: 0, capturedFromCamera: false };
+
+    const byId = (id) => document.getElementById(id);
+    const video = byId("video");
+    const preview = byId("preview");
+    const placeholderArt = byId("placeholderArt");
+    const canvas = byId("canvas");
+    const bboxLayer = byId("bboxLayer");
+    const facesList = byId("facesList");
+
+    const shotBtn = byId("shotBtn");
+    const retakeBtn = byId("retakeBtn");
+    const cameraBtn = byId("cameraBtn");
+    const stopCameraBtn = byId("stopCameraBtn");
+    const analyzeBtn = byId("analyzeBtn");
+    const viewAnalyze = byId("viewAnalyze");
+    const viewHistory = byId("viewHistory");
+    const viewFaceLibrary = byId("viewFaceLibrary");
+    const navAnalyze = byId("navAnalyze");
+    const navHistory = byId("navHistory");
+    const topFaceLibrary = byId("topFaceLibrary");
+    const topAnalyze = byId("topAnalyze");
+    const leftAside = byId("leftAside");
+    const mainContent = byId("mainContent");
+    const historyList = byId("historyList");
+    const faceLibGrid = byId("faceLibGrid");
+    const faceLibSearch = byId("faceLibSearch");
+    const faceLibShowAll = byId("faceLibShowAll");
+    const backToHistoryBtn = byId("backToHistoryBtn");
+    const emotionCard = byId("emotionCard");
+    const confirmModal = byId("confirmModal");
+    const confirmMask = byId("confirmMask");
+    const confirmMessage = byId("confirmMessage");
+    const confirmOkBtn = byId("confirmOkBtn");
+    const confirmCancelBtn = byId("confirmCancelBtn");
+    const nameModal = byId("nameModal");
+    const nameMask = byId("nameMask");
+    const nameMessage = byId("nameMessage");
+    const nameInput = byId("nameInput");
+    const nameOkBtn = byId("nameOkBtn");
+    const nameCancelBtn = byId("nameCancelBtn");
+    const toast = byId("toast");
+    const settingsBtn = byId("settingsBtn");
+    const userAvatar = byId("userAvatar");
+    const settingsModal = byId("settingsModal");
+    const settingsMask = byId("settingsMask");
+    const settingsUsername = byId("settingsUsername");
+    const settingsAvatarFile = byId("settingsAvatarFile");
+    const settingsLang = byId("settingsLang");
+    const settingsUsernameLabel = byId("settingsUsernameLabel");
+    const settingsAvatarLabel = byId("settingsAvatarLabel");
+    const settingsLangLabel = byId("settingsLangLabel");
+    const settingsCancelBtn = byId("settingsCancelBtn");
+    const settingsSaveBtn = byId("settingsSaveBtn");
+    let confirmResolve = null;
+    let nameResolve = null;
+    let toastTimer = null;
+    let settingsAvatarDataUrl = "";
+    const AUTH_USER_KEY = "auth_username";
+    const AUTH_LANG_KEY = "auth_language";
+
+    function setAnalyzing(on) {
+      document.body.classList.toggle("is-analyzing", !!on);
+    }
+
+    function applyLanguage(lang) {
+      const isEn = lang === "en-US";
+      document.documentElement.lang = isEn ? "en" : "zh-CN";
+      document.title = isEn ? "ETHEREAL LAB - Intelligent Face Analysis" : "ETHEREAL LAB - 智能人脸分析";
+      if (topAnalyze) topAnalyze.textContent = isEn ? "Analyze" : "分析";
+      if (topFaceLibrary) topFaceLibrary.textContent = isEn ? "Face Library" : "人脸库";
+      if (navAnalyze) navAnalyze.innerHTML = `<span class="material-symbols-outlined">face</span> ${isEn ? "Face Scan" : "人脸扫描"}`;
+      if (navHistory) navHistory.innerHTML = `<span class="material-symbols-outlined">history</span> ${isEn ? "History" : "历史记录"}`;
+      if (analyzeBtn) analyzeBtn.textContent = isEn ? "Start Analysis" : "开始分析";
+      const sTitle = document.querySelector("#settingsModal .text-base.font-semibold");
+      if (sTitle) sTitle.textContent = isEn ? "Settings" : "设置";
+      if (settingsUsernameLabel) settingsUsernameLabel.textContent = isEn ? "Username" : "用户名";
+      if (settingsAvatarLabel) settingsAvatarLabel.textContent = isEn ? "Avatar" : "头像";
+      if (settingsLangLabel) settingsLangLabel.textContent = isEn ? "Language" : "语言";
+      if (settingsUsername) settingsUsername.placeholder = isEn ? "New username (min 3 chars)" : "新用户名（至少3位）";
+      if (settingsCancelBtn) settingsCancelBtn.textContent = isEn ? "Cancel" : "取消";
+      if (settingsSaveBtn) settingsSaveBtn.textContent = isEn ? "Save" : "保存";
+      const uploadBtn = byId("uploadBtn");
+      const cameraBtn = byId("cameraBtn");
+      const shotBtn = byId("shotBtn");
+      const retakeBtn = byId("retakeBtn");
+      const stopCameraBtn = byId("stopCameraBtn");
+      const refreshHistory = byId("refreshHistory");
+      const refreshFaceLibrary = byId("refreshFaceLibrary");
+      const backBtn = byId("backToHistoryBtn");
+      if (uploadBtn) uploadBtn.innerHTML = `<span class="material-symbols-outlined">upload</span> ${isEn ? "Upload Image" : "上传图片"}`;
+      if (cameraBtn) cameraBtn.innerHTML = `<span class="material-symbols-outlined">videocam</span> ${isEn ? "Start Camera" : "启动摄像头"}`;
+      if (shotBtn) shotBtn.textContent = isEn ? "Capture" : "抓拍";
+      if (retakeBtn) retakeBtn.textContent = isEn ? "Retake" : "重拍";
+      if (stopCameraBtn) stopCameraBtn.textContent = isEn ? "Close Camera" : "关闭摄像头";
+      if (refreshHistory) refreshHistory.textContent = isEn ? "Refresh" : "刷新";
+      if (refreshFaceLibrary) refreshFaceLibrary.textContent = isEn ? "Refresh" : "刷新";
+      if (backBtn) backBtn.textContent = isEn ? "Back" : "返回";
+      localStorage.setItem(AUTH_LANG_KEY, lang);
+    }
+
+    function openSettings() {
+      settingsModal?.classList.remove("hidden");
+      settingsUsername.value = localStorage.getItem(AUTH_USER_KEY) || "";
+      settingsLang.value = localStorage.getItem(AUTH_LANG_KEY) || "zh-CN";
+      settingsAvatarDataUrl = "";
+    }
+
+    function closeSettings() {
+      settingsModal?.classList.add("hidden");
+    }
+
+    function setHistoryBackVisible(on) {
+      if (!backToHistoryBtn) return;
+      backToHistoryBtn.classList.toggle("hidden", !on);
+    }
+
+    function setPlaceholderVisible(on) {
+      if (!placeholderArt) return;
+      placeholderArt.classList.toggle("hidden", !on);
+    }
+
+    function flashEmotionCard() {
+      if (!emotionCard) return;
+      emotionCard.classList.remove("emotion-flash");
+      void emotionCard.offsetWidth;
+      emotionCard.classList.add("emotion-flash");
+    }
+
+    function showToast(message, type = "success") {
+      if (!toast) return;
+      if (toastTimer) clearTimeout(toastTimer);
+      toast.textContent = message || "";
+      toast.className =
+        "fixed right-5 top-24 z-[110] px-4 py-2 rounded-xl text-sm font-semibold shadow-lg " +
+        (type === "error"
+          ? "bg-red-50 text-red-700 border border-red-200"
+          : "bg-emerald-50 text-emerald-700 border border-emerald-200");
+      toast.classList.remove("hidden");
+      toastTimer = setTimeout(() => {
+        toast.classList.add("hidden");
+      }, 1800);
+    }
+
+    function closeConfirm(ok) {
+      confirmModal?.classList.add("hidden");
+      const resolver = confirmResolve;
+      confirmResolve = null;
+      if (resolver) resolver(!!ok);
+    }
+
+    function confirmDialog(message) {
+      if (!confirmModal) return Promise.resolve(false);
+      if (confirmResolve) return Promise.resolve(false);
+      confirmMessage.textContent = message || "确认继续吗？";
+      confirmModal.classList.remove("hidden");
+      return new Promise((resolve) => {
+        confirmResolve = resolve;
+      });
+    }
+
+    function closeNameDialog(value) {
+      nameModal?.classList.add("hidden");
+      const resolver = nameResolve;
+      nameResolve = null;
+      if (resolver) resolver(value);
+    }
+
+    function askNameDialog(message, defaultValue = "") {
+      if (!nameModal || !nameInput) return Promise.resolve(null);
+      if (nameResolve) return Promise.resolve(null);
+      nameMessage.textContent = message || "请输入姓名";
+      nameInput.value = defaultValue || "";
+      nameModal.classList.remove("hidden");
+      setTimeout(() => {
+        nameInput.focus();
+        nameInput.select();
+      }, 0);
+      return new Promise((resolve) => {
+        nameResolve = resolve;
+      });
+    }
+
+    confirmOkBtn?.addEventListener("click", () => closeConfirm(true));
+    confirmCancelBtn?.addEventListener("click", () => closeConfirm(false));
+    confirmMask?.addEventListener("click", () => closeConfirm(false));
+    nameOkBtn?.addEventListener("click", () => closeNameDialog((nameInput?.value || "").trim()));
+    nameCancelBtn?.addEventListener("click", () => closeNameDialog(null));
+    nameMask?.addEventListener("click", () => closeNameDialog(null));
+    nameInput?.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        closeNameDialog((nameInput?.value || "").trim());
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        closeNameDialog(null);
+      }
+    });
+
+    function setActiveNav(activeId) {
+      const items = [
+        { el: navAnalyze, id: "analyze" },
+        { el: navHistory, id: "history" },
+      ];
+      items.forEach(({ el, id }) => {
+        const active = id === activeId;
+        el.className =
+          "w-full flex items-center gap-2 px-3 py-3 rounded-xl text-sm " +
+          (active
+            ? "bg-white text-teal-700 font-semibold shadow-sm"
+            : "text-slate-600 hover:bg-white/60");
+      });
+    }
+
+    function setTopTabs(activeId) {
+      const topItems = [
+        { el: topAnalyze, id: "analyze" },
+        { el: topFaceLibrary, id: "face_library" },
+      ];
+      topItems.forEach(({ el, id }) => {
+        if (!el) return;
+        const active = id === activeId;
+        el.className = active
+          ? "text-teal-700 border-b-2 border-teal-600 pb-1 cursor-pointer"
+          : "text-slate-400 cursor-pointer";
+      });
+    }
+
+    let currentView = "analyze";
+    let historyPreviewMode = false;
+
+    function showView(which, options = {}) {
+      currentView = which;
+      viewAnalyze.classList.toggle("hidden", which !== "analyze");
+      viewHistory.classList.toggle("hidden", which !== "history");
+      viewFaceLibrary.classList.toggle("hidden", which !== "face_library");
+      const isAnalyzeMode = which !== "face_library";
+      if (leftAside) leftAside.classList.toggle("hidden", !isAnalyzeMode);
+      if (mainContent) {
+        mainContent.classList.toggle("ml-64", isAnalyzeMode);
+        mainContent.classList.toggle("ml-0", !isAnalyzeMode);
+      }
+      setTopTabs(isAnalyzeMode ? "analyze" : "face_library");
+      const sidebarNav = options.sidebarNav;
+      if (which === "face_library") {
+        setActiveNav("analyze");
+      } else if (which === "analyze" && sidebarNav === "history") {
+        setActiveNav("history");
+      } else {
+        setActiveNav(which);
+      }
+    }
+
+    function resetNewAnalyzeState() {
+      try {
+        if (state.stream) {
+          state.stream.getTracks().forEach((t) => t.stop());
+          state.stream = null;
+        }
+        video.srcObject = null;
+      } catch (_) {}
+      preview.removeAttribute("src");
+      preview.classList.add("hidden");
+      video.classList.add("hidden");
+      setPlaceholderVisible(true);
+      shotBtn.disabled = true;
+      shotBtn.classList.add("hidden");
+      stopCameraBtn.classList.add("hidden");
+      retakeBtn.classList.add("hidden");
+      state.blob = null;
+      state.capturedFromCamera = false;
+      clearOverlays();
+      state.lastFaces = [];
+      state.selectedIdx = 0;
+      renderFacesInitial();
+      setEmotionText("等待分析结果...");
+      byId("symmetry").textContent = "--";
+      byId("faceCount").textContent = "--";
+      byId("costMs").textContent = "--";
+      setHistoryBackVisible(false);
+      historyPreviewMode = false;
+      setAnalyzing(false);
+    }
+
+    async function openHistoryItemById(itemId, opts = {}) {
+      try {
+        const detail = await apiGet(`/api/history/${itemId}`);
+        if (detail.status !== "success") return false;
+        const data = detail.data || {};
+        if (opts.fromHistory) {
+          showView("analyze", { sidebarNav: "history" });
+          setHistoryBackVisible(true);
+          historyPreviewMode = true;
+        } else {
+          showView("analyze");
+          setHistoryBackVisible(false);
+          historyPreviewMode = false;
+        }
+        preview.onload = null;
+        setPlaceholderVisible(false);
+        preview.src = API_BASE + data.image_url;
+        preview.classList.remove("hidden");
+        video.classList.add("hidden");
+        state.blob = null;
+        const result = data.result || {};
+        const faces = result.faces || [];
+        state.lastFaces = faces;
+        state.selectedIdx = 0;
+        renderFacesList(faces);
+        byId("faceCount").textContent = String(result.face_count ?? faces.length ?? 0);
+        byId("costMs").textContent = Number.isFinite(Number(result.cost_ms)) ? `${Math.round(Number(result.cost_ms))}ms` : "--";
+        if (!faces.length) {
+          setEmotionText(result.visual_analysis || "未检测到人脸");
+          byId("symmetry").textContent = "--";
+          flashEmotionCard();
+          clearOverlays();
+          return true;
+        }
+        const draw = () => drawBBoxes(faces);
+        if (preview.complete && preview.naturalWidth) draw();
+        else preview.onload = draw;
+        const first = faces[0];
+        setEmotionText(first.emotion_analysis || result.visual_analysis || "无结果");
+        byId("symmetry").textContent = scoreText(first.identity?.score);
+        flashEmotionCard();
+        return true;
+      } catch (_) {
+        return false;
+      }
+    }
+
+    async function openLatestHistoryItem() {
+      try {
+        const list = await apiGet("/api/history?limit=1");
+        if (list.status !== "success") return false;
+        const latest = list.data?.items?.[0];
+        if (!latest?.id) return false;
+        localStorage.setItem("latest_history_id", String(latest.id));
+        return await openHistoryItemById(latest.id);
+      } catch (_) {
+        return false;
+      }
+    }
+
+    async function replayLastAnalyzedResultOnLoad() {
+      const hid = (localStorage.getItem(LAST_ANALYZE_HISTORY_KEY) || "").trim();
+      if (!hid) return;
+      const ok = await openHistoryItemById(hid);
+      if (ok) {
+        // 一次性恢复，避免后续每次刷新都强制覆盖当前界面
+        localStorage.removeItem(LAST_ANALYZE_HISTORY_KEY);
+      }
+    }
+
+    function renderAnalyzeDataDirect(data) {
+      showView("analyze");
+      historyPreviewMode = false;
+      setPlaceholderVisible(false);
+      const faces = data.faces || [];
+      state.lastFaces = faces;
+      state.selectedIdx = 0;
+      renderFacesList(faces);
+      byId("costMs").textContent = Number.isFinite(Number(data.cost_ms)) ? `${Math.round(Number(data.cost_ms))}ms` : byId("costMs").textContent;
+
+      if (!faces.length) {
+        setEmotionText(data.visual_analysis || "未检测到人脸");
+        byId("symmetry").textContent = "--";
+        byId("faceCount").textContent = "0";
+        flashEmotionCard();
+        clearOverlays();
+        return;
+      }
+
+      const draw = () => drawBBoxes(faces);
+      if (preview.complete && preview.naturalWidth) draw();
+      else preview.onload = draw;
+
+      const first = faces[0];
+      setEmotionText(first.emotion_analysis || data.visual_analysis || "无结果");
+      byId("symmetry").textContent = scoreText(first.identity?.score);
+      byId("faceCount").textContent = String(faces.length);
+      flashEmotionCard();
+    }
+
+    async function getCurrentPreviewBlob() {
+      if (state.blob) return state.blob;
+      const src = preview?.src || "";
+      if (!src) return null;
+      try {
+        const resp = await fetch(src, { cache: "no-store" });
+        if (!resp.ok) return null;
+        return await resp.blob();
+      } catch (_) {
+        return null;
+      }
+    }
+
+    async function registerFaceAtIndex(idx) {
+      if (!state.lastFaces || !state.lastFaces.length) {
+        showToast("请先完成分析", "error");
+        return;
+      }
+      const picked = state.lastFaces[idx];
+      if (!picked) return;
+      const bbox = picked?.bbox;
+      if (!bbox || bbox.length !== 4) {
+        showToast("未找到可用的人脸框", "error");
+        return;
+      }
+      const name = await askNameDialog("请输入姓名（录入人脸库）：", "");
+      if (name === null) return;
+      if (!name) {
+        showToast("姓名不能为空", "error");
+        return;
+      }
+      const srcBlob = await getCurrentPreviewBlob();
+      if (!srcBlob) {
+        showToast("未找到原图，无法按检测框裁剪入库", "error");
+        return;
+      }
+      const fd = new FormData();
+      fd.append("name", name);
+      fd.append("bbox", JSON.stringify(bbox));
+      fd.append("crop_margin", "0.2");
+      fd.append("file", srcBlob, "source.jpg");
+      try {
+        const resp = await fetch(API_BASE + "/register_from_bbox", { method: "POST", body: fd });
+        const json = await resp.json();
+        faceLibraryDirty = true;
+        if (json.status === "success") {
+          showToast("录入成功：" + (json.msg || ""), "success");
+        } else {
+          showToast("录入失败：" + (json.msg || ""), "error");
+        }
+      } catch (err) {
+        showToast("录入请求失败，请检查后端", "error");
+      }
+    }
+
+    async function apiGet(path) {
+      const resp = await fetch(API_BASE + path, { cache: "no-store" });
+      return await resp.json();
+    }
+
+    async function apiForm(method, path, formData) {
+      const resp = await fetch(API_BASE + path, { method, body: formData, cache: "no-store" });
+      return await resp.json();
+    }
+
+    function fmtTime(iso) {
+      try {
+        const d = new Date(iso);
+        return d.toLocaleString();
+      } catch {
+        return iso || "";
+      }
+    }
+
+    async function loadHistory() {
+      if (!historyList) return;
+      historyList.innerHTML = `<div class="text-slate-500 text-sm">加载中...</div>`;
+      const json = await apiGet("/api/history?limit=100");
+      if (json.status !== "success") {
+        historyList.innerHTML = `<div class="text-red-600 text-sm">${escapeHtml(json.msg || "加载失败")}</div>`;
+        return;
+      }
+      const items = json.data?.items || [];
+      if (!items.length) {
+        historyList.innerHTML = `<div class="text-slate-500 text-sm">暂无历史记录</div>`;
+        return;
+      }
+      historyList.innerHTML = items
+        .map(
+          (it) => `
+          <div data-history-item="${it.id}" class="w-full p-4 rounded-2xl bg-white border border-slate-200 hover:bg-slate-50 transition">
+            <div class="flex items-center gap-4">
+              <button type="button" data-hid="${it.id}" class="flex-1 min-w-0 text-left">
+                <div class="flex items-center gap-4">
+                  <img src="${API_BASE + it.image_url}" class="w-20 h-14 rounded-lg object-cover border border-slate-200" alt="thumb">
+                  <div class="min-w-0">
+                    <div class="headline-font font-extrabold text-slate-900 truncate">记录 #${it.id}</div>
+                    <div class="text-xs text-slate-500 mt-1">${escapeHtml(fmtTime(it.created_at))} · 人脸 ${it.face_count}</div>
+                  </div>
+                  <div class="ml-auto text-slate-400 text-sm">打开</div>
+                </div>
+              </button>
+              <button type="button" data-hdel="${it.id}" class="px-3 py-1.5 rounded-lg bg-white border border-slate-200 text-xs font-semibold text-red-600 hover:bg-red-50 shrink-0">删除</button>
+            </div>
+          </div>
+        `
+        )
+        .join("");
+
+      Array.from(historyList.querySelectorAll("button[data-hid]")).forEach((btn) => {
+        btn.onclick = async (e) => {
+          if (deletingHistory) return;
+          e.preventDefault();
+          e.stopPropagation();
+          const hid = btn.dataset.hid;
+          const ok = await openHistoryItemById(hid, { fromHistory: true });
+          if (!ok) alert("打开失败");
+        };
+      });
+
+      Array.from(historyList.querySelectorAll("button[data-hdel]")).forEach((btn) => {
+        btn.onclick = async (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          const viewBeforeDelete = currentView;
+          deletingHistory = true;
+          const hid = btn.dataset.hdel;
+          if (!(await confirmDialog("确认删除该历史记录？"))) {
+            deletingHistory = false;
+            return;
+          }
+          const card = btn.closest("[data-history-item]");
+          const parent = card?.parentNode || null;
+          const next = card?.nextSibling || null;
+          if (card) card.remove();
+          const res = await fetch(API_BASE + `/api/history/${hid}`, { method: "DELETE", cache: "no-store" }).then(r => r.json());
+          if (res.status !== "success") {
+            if (parent && card) parent.insertBefore(card, next);
+            deletingHistory = false;
+            return alert(res.msg || "删除失败");
+          }
+          historyDirty = true;
+          if (!historyList.querySelector("[data-history-item]")) {
+            historyList.innerHTML = `<div class="text-slate-500 text-sm">暂无历史记录</div>`;
+          }
+          showView(viewBeforeDelete);
+          setTimeout(() => { deletingHistory = false; }, 0);
+        };
+      });
+    }
+
+    async function loadFaceLibrary() {
+      if (!faceLibGrid) return;
+      faceLibGrid.innerHTML = `<div class="text-slate-500 text-sm">加载中...</div>`;
+      const q = (faceLibSearch?.value || "").trim();
+      const group = faceLibShowAll?.checked ? "all" : "latest";
+      const json = await apiGet(`/api/face_library?limit=300&group=${encodeURIComponent(group)}&q=${encodeURIComponent(q)}`);
+      if (json.status !== "success") {
+        faceLibGrid.innerHTML = `<div class="text-red-600 text-sm">${escapeHtml(json.msg || "加载失败")}</div>`;
+        return;
+      }
+      const items = json.data?.items || [];
+      if (!items.length) {
+        faceLibGrid.innerHTML = `<div class="text-slate-500 text-sm">暂无人脸库数据</div>`;
+        return;
+      }
+      faceLibGrid.innerHTML = items
+        .map(
+          (it) => `
+          <div data-lib-item="${it.id}" class="group relative rounded-2xl overflow-hidden bg-white border border-slate-200 hover:shadow-sm transition">
+            <button type="button" data-libopen="${it.id}" class="block w-full text-left">
+            <img src="${API_BASE + it.image_url}" class="w-full aspect-[4/3] object-cover" alt="img">
+            <div class="p-3">
+              <div class="text-xs text-slate-500">#${it.id} · ${escapeHtml(fmtTime(it.created_at))}</div>
+              <div class="text-sm font-semibold text-slate-800 mt-1">${escapeHtml(it.name || "Unknown")}</div>
+            </div>
+            </button>
+            <div class="absolute top-2 right-2 flex gap-1 opacity-0 group-hover:opacity-100 transition">
+              <button type="button" data-librename="${it.id}" class="px-2 py-1 rounded-lg bg-white/90 border border-slate-200 text-xs font-semibold">重命名</button>
+              <button type="button" data-libdel="${it.id}" class="px-2 py-1 rounded-lg bg-white/90 border border-slate-200 text-xs font-semibold text-red-600">删除</button>
+            </div>
+          </div>
+        `
+        )
+        .join("");
+
+      Array.from(faceLibGrid.querySelectorAll("button[data-libopen]")).forEach((btn) => {
+        btn.onclick = async () => {
+          const img = btn.querySelector("img");
+          const label = btn.querySelector(".text-sm.font-semibold");
+          showView("analyze");
+          if (img?.src) {
+            setPlaceholderVisible(false);
+            preview.src = img.src;
+            preview.classList.remove("hidden");
+            video.classList.add("hidden");
+            clearOverlays();
+            state.lastFaces = [];
+            state.selectedIdx = 0;
+            renderFacesList([]);
+            setEmotionText("这是人脸库样本，可用于后续识别。");
+            byId("symmetry").textContent = "--";
+            byId("faceCount").textContent = "--";
+          }
+        };
+      });
+
+      Array.from(faceLibGrid.querySelectorAll("button[data-librename]")).forEach((btn) => {
+        btn.onclick = async (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          const id = btn.dataset.librename;
+          const currentName = btn.closest(".group")?.querySelector(".text-sm.font-semibold")?.textContent || "";
+          const v = await askNameDialog("请输入新姓名：", currentName.trim());
+          if (v === null) return;
+          if (!v) return showToast("姓名不能为空", "error");
+          const fd = new FormData();
+          fd.append("name", v);
+          const res = await apiForm("PATCH", `/api/face_library/${id}`, fd);
+          if (res.status !== "success") return showToast(res.msg || "重命名失败", "error");
+          showToast("重命名成功", "success");
+          faceLibraryDirty = true;
+          await loadFaceLibrary();
+        };
+      });
+
+      Array.from(faceLibGrid.querySelectorAll("button[data-libdel]")).forEach((btn) => {
+        btn.onclick = async (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          const viewBeforeDelete = currentView;
+          const id = btn.dataset.libdel;
+          if (!(await confirmDialog("确认删除该人脸库记录？"))) return;
+          const card = btn.closest("[data-lib-item]");
+          const parent = card?.parentNode || null;
+          const next = card?.nextSibling || null;
+          if (card) card.remove();
+          const res = await fetch(API_BASE + `/api/face_library/${id}`, { method: "DELETE", cache: "no-store" }).then(r => r.json());
+          if (res.status !== "success") {
+            if (parent && card) parent.insertBefore(card, next);
+            return alert(res.msg || "删除失败");
+          }
+          faceLibraryDirty = true;
+          if (!faceLibGrid.querySelector("[data-lib-item]")) {
+            faceLibGrid.innerHTML = `<div class="text-slate-500 text-sm">暂无人脸库数据</div>`;
+          }
+          showView(viewBeforeDelete);
+        };
+      });
+    }
+
+    navAnalyze.onclick = () => {
+      if (historyPreviewMode) {
+        resetNewAnalyzeState();
+      }
+      showView("analyze");
+    };
+    // 标记：分析后历史/人脸库需要刷新（避免列表被浏览器缓存）
+    let historyDirty = true;
+    let faceLibraryDirty = true;
+    let deletingHistory = false;
+
+    navHistory.onclick = async () => {
+      showView("history");
+      if (historyDirty) await loadHistory();
+      else if (!historyList || !historyList.children.length) await loadHistory();
+      historyDirty = false;
+    };
+    topFaceLibrary.onclick = async () => {
+      showView("face_library");
+      if (faceLibraryDirty) await loadFaceLibrary();
+      else if (!faceLibGrid || !faceLibGrid.children.length) await loadFaceLibrary();
+      faceLibraryDirty = false;
+    };
+    topAnalyze.onclick = () => {
+      if (historyPreviewMode) {
+        resetNewAnalyzeState();
+      }
+      showView("analyze");
+    };
+    if (backToHistoryBtn) {
+      backToHistoryBtn.onclick = async () => {
+        showView("history");
+        if (historyDirty) await loadHistory();
+        else if (!historyList || !historyList.children.length) await loadHistory();
+        historyDirty = false;
+      };
+    }
+    byId("refreshHistory").onclick = loadHistory;
+    byId("refreshFaceLibrary").onclick = loadFaceLibrary;
+
+    if (faceLibSearch) {
+      faceLibSearch.oninput = () => {
+        faceLibraryDirty = true;
+      };
+      faceLibSearch.onkeydown = (e) => {
+        if (e.key === "Enter") loadFaceLibrary();
+      };
+    }
+    if (faceLibShowAll) {
+      faceLibShowAll.onchange = () => {
+        faceLibraryDirty = true;
+        loadFaceLibrary();
+      };
+    }
+
+    if (settingsBtn) settingsBtn.onclick = openSettings;
+    if (settingsMask) settingsMask.onclick = closeSettings;
+    if (settingsCancelBtn) settingsCancelBtn.onclick = closeSettings;
+    if (settingsAvatarFile) {
+      settingsAvatarFile.onchange = (e) => {
+        const f = e.target.files?.[0];
+        if (!f) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          settingsAvatarDataUrl = String(reader.result || "");
+        };
+        reader.readAsDataURL(f);
+      };
+    }
+    if (settingsSaveBtn) {
+      settingsSaveBtn.onclick = async () => {
+        const fd = new FormData();
+        if ((settingsUsername.value || "").trim()) fd.append("username", settingsUsername.value.trim());
+        fd.append("language", settingsLang.value || "zh-CN");
+        if (settingsAvatarDataUrl) fd.append("avatar_url", settingsAvatarDataUrl);
+        const res = await fetch(API_BASE + "/api/auth/profile", { method: "PATCH", body: fd });
+        const json = await res.json();
+        if (json.status !== "success") {
+          alert(json.msg || "保存失败");
+          return;
+        }
+        localStorage.setItem("auth_username", json.data.username || "");
+        localStorage.setItem("auth_language", json.data.language || "zh-CN");
+        const userNameTag = document.getElementById("userNameTag");
+        if (userNameTag) userNameTag.textContent = json.data.username || "";
+        if (json.data.avatar_url) {
+          userAvatar.src = json.data.avatar_url;
+        }
+        applyLanguage(json.data.language || "zh-CN");
+        closeSettings();
+      };
+    }
+
+    showView("analyze");
+    applyLanguage(localStorage.getItem(AUTH_LANG_KEY) || "zh-CN");
+    renderFacesInitial();
+    replayLastAnalyzedResultOnLoad();
+
+    function escapeHtml(s) {
+      return String(s)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/\"/g, "&quot;");
+    }
+
+    function scoreText(v) {
+      const n = Number(v);
+      if (Number.isNaN(n)) return "0.0%";
+      return (n * 100).toFixed(1) + "%";
+    }
+
+    function markdownToHtml(md) {
+      const src = String(md || "").replace(/\r\n/g, "\n");
+      if (!src.trim()) return "<p>无结果</p>";
+      // 先转义，再做有限 markdown 渲染，避免注入
+      let html = escapeHtml(src);
+      // fenced code block
+      html = html.replace(/```([\s\S]*?)```/g, (_m, code) => `<pre class="mt-2 mb-2 p-2 rounded-lg bg-slate-900 text-slate-100 text-xs overflow-auto"><code>${code}</code></pre>`);
+      // inline code
+      html = html.replace(/`([^`\n]+)`/g, "<code class=\"px-1 py-0.5 rounded bg-slate-100 text-slate-700\">$1</code>");
+      // headings
+      html = html.replace(/^###\s+(.+)$/gm, "<h3 class=\"mt-2 font-bold text-slate-800\">$1</h3>");
+      html = html.replace(/^##\s+(.+)$/gm, "<h2 class=\"mt-2 font-bold text-slate-800\">$1</h2>");
+      html = html.replace(/^#\s+(.+)$/gm, "<h1 class=\"mt-2 font-bold text-slate-900\">$1</h1>");
+      // bold/italic
+      html = html.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+      html = html.replace(/\*([^*\n]+)\*/g, "<em>$1</em>");
+      // list items
+      html = html.replace(/^\s*[-*]\s+(.+)$/gm, "<li>$1</li>");
+      html = html.replace(/(?:<li>[\s\S]*?<\/li>)/g, (m) => `<ul class="list-disc pl-5 space-y-1">${m}</ul>`);
+      // paragraph/line break
+      html = html.replace(/\n{2,}/g, "</p><p class=\"mt-2\">");
+      html = `<p>${html}</p>`.replace(/\n/g, "<br>");
+      return html;
+    }
+
+    function setEmotionText(markdown) {
+      const el = byId("emotionText");
+      if (!el) return;
+      el.innerHTML = markdownToHtml(markdown);
+    }
+
+    function clearOverlays() {
+      bboxLayer.innerHTML = "";
+    }
+
+    function getDisplayedMetrics() {
+      const rect = preview.getBoundingClientRect();
+      const naturalW = preview.naturalWidth || 0;
+      const naturalH = preview.naturalHeight || 0;
+      if (!naturalW || !naturalH || !rect.width || !rect.height) return null;
+
+      // object-fit: contain 的坐标映射（从原图到显示区域）
+      const scale = Math.min(rect.width / naturalW, rect.height / naturalH);
+      const dispW = naturalW * scale;
+      const dispH = naturalH * scale;
+      const offsetX = (rect.width - dispW) / 2;
+      const offsetY = (rect.height - dispH) / 2;
+      return { rect, naturalW, naturalH, scale, offsetX, offsetY };
+    }
+
+    function drawBBoxes(faces) {
+      clearOverlays();
+      const m = getDisplayedMetrics();
+      if (!m) return;
+
+      faces.forEach((f, i) => {
+        const bbox = f.bbox || [];
+        if (bbox.length !== 4) return;
+        const [x1, y1, x2, y2] = bbox.map(Number);
+        const left = x1 * m.scale + m.offsetX;
+        const top = y1 * m.scale + m.offsetY;
+        const width = (x2 - x1) * m.scale;
+        const height = (y2 - y1) * m.scale;
+        if (!Number.isFinite(left + top + width + height)) return;
+
+        const el = document.createElement("div");
+        el.className = "bbox";
+        el.style.left = `${left}px`;
+        el.style.top = `${top}px`;
+        el.style.width = `${width}px`;
+        el.style.height = `${height}px`;
+        el.style.borderColor = i === state.selectedIdx ? "rgba(20, 184, 166, 0.95)" : "rgba(103, 232, 249, 0.95)";
+        el.style.background = i === state.selectedIdx ? "rgba(20, 184, 166, 0.08)" : "rgba(103, 232, 249, 0.06)";
+
+        const tag = document.createElement("div");
+        tag.className = "tag";
+        const name = f.identity?.name || "Unknown";
+        const score = scoreText(f.identity?.score);
+        tag.innerHTML = `${escapeHtml(String(name))} · ${escapeHtml(score)}`;
+        el.appendChild(tag);
+        bboxLayer.appendChild(el);
+      });
+    }
+
+    function renderFacesList(faces) {
+      if (!faces || faces.length === 0) {
+        facesList.innerHTML = `
+          <div class="mt-5 p-5 bg-white border border-slate-200 rounded-2xl shadow-sm">
+            <div class="flex items-center gap-2">
+              <span class="material-symbols-outlined text-slate-400">warning_amber</span>
+              <div class="text-base font-semibold text-slate-800">未检测到人脸</div>
+            </div>
+            <div class="text-sm text-slate-500 mt-2">请尝试更清晰的正脸照片</div>
+          </div>
+        `;
+        return;
+      }
+      const len = faces.length;
+      let idx = Number(state.selectedIdx);
+      if (!Number.isFinite(idx)) idx = 0;
+      // 允许循环切换，避免越界
+      idx = ((idx % len) + len) % len;
+      state.selectedIdx = idx;
+
+      const f = faces[idx];
+      const name = f.identity?.name || "Unknown";
+      const score = scoreText(f.identity?.score);
+      const bboxText = (f.bbox || [])
+        .map((v) => Number(v))
+        .filter((n) => Number.isFinite(n))
+        .map((n) => Math.round(n))
+        .join(", ");
+
+      facesList.innerHTML = `
+        <div class="w-full">
+          <div class="flex items-stretch gap-2">
+            <button type="button" id="facesPrevBtn"
+              class="w-10 rounded-xl border border-slate-200 bg-white shadow-sm hover:bg-slate-50 transition focus:outline-none focus:ring-2 focus:ring-teal-300/70">
+              <span class="material-symbols-outlined text-base">chevron_left</span>
+            </button>
+
+            <div class="flex-1 min-w-0 rounded-xl border border-teal-200 bg-teal-50 shadow-sm">
+              <div class="p-3">
+                <div class="flex items-start justify-between gap-3">
+                  <div class="min-w-0">
+                    <div class="headline-font font-bold text-sm truncate text-teal-800">
+                      人脸 ${idx + 1} · ${escapeHtml(String(name))}
+                    </div>
+                    <div class="mt-1.5 flex items-center gap-1.5">
+                      <span class="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-teal-100 text-teal-800 border border-teal-200">
+                        匹配度 ${escapeHtml(score)}
+                      </span>
+                      <span class="text-[10px] text-teal-700 truncate" title="bbox: ${escapeHtml(bboxText)}">
+                        bbox: ${escapeHtml(bboxText)}
+                      </span>
+                    </div>
+                  </div>
+                  <button type="button" id="facesRegBtn"
+                    class="shrink-0 px-3 py-1.5 rounded-lg bg-emerald-500 text-white text-xs font-semibold hover:bg-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-300/60"
+                    data-reg-idx="${idx}">
+                    录入
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <button type="button" id="facesNextBtn"
+              class="w-10 rounded-xl border border-slate-200 bg-white shadow-sm hover:bg-slate-50 transition focus:outline-none focus:ring-2 focus:ring-teal-300/70">
+              <span class="material-symbols-outlined text-base">chevron_right</span>
+            </button>
+          </div>
+          <div class="mt-2 text-center text-[11px] text-slate-500">
+            ${idx + 1} / ${len}
+          </div>
+        </div>
+      `;
+
+      const syncSelectionUI = () => {
+        const cur = faces[state.selectedIdx];
+        if (!cur) return;
+        setEmotionText(cur.emotion_analysis || "无结果");
+        byId("symmetry").textContent = scoreText(cur.identity?.score);
+        flashEmotionCard();
+        drawBBoxes(faces);
+        renderFacesList(faces);
+      };
+
+      const prevBtn = facesList.querySelector("#facesPrevBtn");
+      const nextBtn = facesList.querySelector("#facesNextBtn");
+      const regBtn = facesList.querySelector("#facesRegBtn");
+
+      if (prevBtn) {
+        prevBtn.onclick = () => {
+          state.selectedIdx = (state.selectedIdx - 1 + len) % len;
+          syncSelectionUI();
+        };
+      }
+      if (nextBtn) {
+        nextBtn.onclick = () => {
+          state.selectedIdx = (state.selectedIdx + 1) % len;
+          syncSelectionUI();
+        };
+      }
+      if (regBtn) {
+        regBtn.onclick = async (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          const targetIdx = Number(regBtn.dataset.regIdx || idx);
+          await registerFaceAtIndex(targetIdx);
+        };
+      }
+    }
+
+    function renderFacesPending() {
+      facesList.innerHTML = `
+        <div class="mt-5 p-5 bg-white border border-slate-200 rounded-2xl shadow-sm">
+          <div class="flex items-center gap-2">
+            <span class="material-symbols-outlined text-slate-400">hourglass_empty</span>
+            <div class="text-base font-semibold text-slate-800">等待分析</div>
+          </div>
+          <div class="text-sm text-slate-500 mt-2">请点击“开始分析”获取人脸识别结果</div>
+        </div>
+      `;
+    }
+
+    function renderFacesInitial() {
+      facesList.innerHTML = `
+        <div class="mt-5 p-5 bg-white border border-slate-200 rounded-2xl shadow-sm">
+          <div class="flex items-center gap-2">
+            <span class="material-symbols-outlined text-slate-400">cloud_upload</span>
+            <div class="text-base font-semibold text-slate-800">请上传待分析图像</div>
+          </div>
+          <div class="text-sm text-slate-500 mt-2">支持上传图片或启动摄像头抓拍</div>
+        </div>
+      `;
+    }
+
+    function setPreviewBlob(blob, fromCamera = false) {
+      state.blob = blob;
+      state.capturedFromCamera = !!fromCamera;
+      setPlaceholderVisible(false);
+      // 清理上一次分析挂载的 onload 绘制回调，避免新图加载时把旧 bbox 画回来
+      preview.onload = null;
+      preview.src = URL.createObjectURL(blob);
+      preview.classList.remove("hidden");
+      video.classList.add("hidden");
+      shotBtn.classList.toggle("hidden", !state.capturedFromCamera);
+      retakeBtn.classList.toggle("hidden", !state.capturedFromCamera);
+      clearOverlays();
+      state.lastFaces = [];
+      state.selectedIdx = 0;
+      renderFacesPending();
+      setEmotionText("等待分析结果...");
+      byId("costMs").textContent = "--";
+      setAnalyzing(false);
+    }
+
+    byId("uploadBtn").onclick = () => byId("fileInput").click();
+    byId("fileInput").onchange = (e) => {
+      const file = e.target.files?.[0];
+      if (file) setPreviewBlob(file);
+      e.target.value = "";
+    };
+
+    async function startCamera() {
+      try {
+        // 若之前已开启，先停止旧流
+        if (state.stream) {
+          state.stream.getTracks().forEach((t) => t.stop());
+          state.stream = null;
+        }
+
+        state.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" }, audio: false });
+        video.srcObject = state.stream;
+        setPlaceholderVisible(false);
+        preview.classList.add("hidden");
+        video.classList.remove("hidden");
+        shotBtn.classList.remove("hidden");
+        stopCameraBtn.classList.remove("hidden");
+        retakeBtn.classList.add("hidden");
+        shotBtn.disabled = true;
+
+        // 某些浏览器需要显式 play
+        const tryPlay = async () => {
+          try { await video.play(); } catch (_) {}
+        };
+        video.onloadedmetadata = async () => {
+          await tryPlay();
+          shotBtn.disabled = false;
+        };
+        await tryPlay();
+      } catch (err) {
+        alert("无法打开摄像头：" + err.message);
+      }
+    }
+
+    cameraBtn.onclick = startCamera;
+
+    function stopCamera() {
+      try {
+        if (state.stream) {
+          state.stream.getTracks().forEach((t) => t.stop());
+          state.stream = null;
+        }
+        video.srcObject = null;
+      } catch (_) {}
+      // 关闭摄像头后，如果没有预览图，则回到配图状态
+      video.classList.add("hidden");
+      if (!preview?.src || preview.classList.contains("hidden")) {
+        setPlaceholderVisible(true);
+      }
+      shotBtn.disabled = true;
+      shotBtn.classList.add("hidden");
+      stopCameraBtn.classList.add("hidden");
+      retakeBtn.classList.add("hidden");
+    }
+
+    stopCameraBtn.onclick = stopCamera;
+
+    shotBtn.onclick = () => {
+      if (!video.videoWidth) return;
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+      canvas.getContext("2d").drawImage(video, 0, 0);
+      canvas.toBlob((blob) => {
+        if (!blob) return;
+        setPreviewBlob(blob, true);
+        // 抓拍后立即释放摄像头：避免后台占用
+        closeCameraKeepRetake();
+      }, "image/jpeg", 0.92);
+    };
+
+    function closeCameraKeepRetake() {
+      try {
+        if (state.stream) {
+          state.stream.getTracks().forEach((t) => t.stop());
+          state.stream = null;
+        }
+        video.srcObject = null;
+      } catch (_) {}
+      video.classList.add("hidden");
+      // 只隐藏“关闭摄像头”，保留重拍按钮
+      stopCameraBtn.classList.add("hidden");
+      shotBtn.disabled = true;
+      shotBtn.classList.add("hidden");
+      retakeBtn.classList.remove("hidden");
+    }
+
+    retakeBtn.onclick = async () => {
+      state.blob = null;
+      state.capturedFromCamera = false;
+      retakeBtn.classList.add("hidden");
+      shotBtn.classList.remove("hidden");
+      stopCameraBtn.classList.remove("hidden");
+
+      // 如果抓拍后已关闭摄像头，则重启
+      if (!state.stream) {
+        await startCamera();
+      } else {
+        preview.classList.add("hidden");
+        video.classList.remove("hidden");
+      }
+
+      // 某些浏览器需要显式 play
+      try { await video.play(); } catch (_) {}
+      // 如果视频流尚未准备好，shotBtn 会由 startCamera/onloadedmetadata 控制
+      if (video.videoWidth) shotBtn.disabled = false;
+      clearOverlays();
+      state.lastFaces = [];
+      state.selectedIdx = 0;
+      renderFacesPending();
+      setEmotionText("等待分析结果...");
+      byId("symmetry").textContent = "--";
+      byId("faceCount").textContent = "--";
+      setAnalyzing(false);
+    };
+
+    byId("analyzeBtn").onclick = async () => {
+      if (!state.blob) return alert("请先上传或抓拍一张图片");
+      const begin = performance.now();
+      const fd = new FormData();
+      fd.append("file", state.blob, "face.jpg");
+      try {
+        setAnalyzing(true);
+        analyzeBtn.disabled = true;
+        const fetcher = window.authFetch || window.fetch;
+        const resp = await fetcher(API_BASE + "/analyze_face", { method: "POST", body: fd, cache: "no-store" });
+        const json = await resp.json();
+        const cost = Math.round(performance.now() - begin);
+        byId("costMs").textContent = cost + "ms";
+
+        if (resp.status === 401 || json.detail === "unauthorized") {
+          localStorage.removeItem("auth_token");
+          localStorage.removeItem("auth_username");
+          localStorage.removeItem("auth_language");
+          location.href = "/static/login.html";
+          return;
+        }
+
+        if (json.status !== "success") {
+          setEmotionText(json.msg || "分析失败");
+          clearOverlays();
+          renderFacesList([]);
+          return;
+        }
+        const data = json.data || {};
+        // 本次分析已写入后端历史：让历史/人脸库下次打开刷新到最新
+        historyDirty = true;
+        faceLibraryDirty = true;
+        const hid = data.history_item?.id;
+        if (hid) localStorage.setItem(LAST_ANALYZE_HISTORY_KEY, String(hid));
+        // 不再自动跳转页面，避免打断用户正在查看历史/人脸库
+        if (currentView !== "analyze") {
+          showToast("分析完成，可在历史记录查看最新结果", "success");
+          return;
+        }
+        renderAnalyzeDataDirect(data);
+      } catch (err) {
+        setEmotionText("请求失败：请检查登录状态或网络连接");
+        clearOverlays();
+        renderFacesList([]);
+      } finally {
+        setAnalyzing(false);
+        analyzeBtn.disabled = false;
+      }
+    };
+
+    // 按需求：首次访问不自动回放历史记录，保持空白分析页等待用户操作。
+  </script>
+</body>
+</html>
